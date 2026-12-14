@@ -1,5 +1,6 @@
 from typing import TypedDict, Literal
 from langgraph.graph import StateGraph, START, END
+from langgraph.types import Command
 
 class State(TypedDict):
     number: int
@@ -7,33 +8,39 @@ class State(TypedDict):
     status: Literal["Start","Success", "Failed", "Retry"] 
 
 
-def process (state: State):
+def process(state: State) -> Command[Literal["__end__", "process"]]:
 
     new_number = state["number"] + 1
     new_attempts = state["attempts"] + 1
 
-    if state["number"] >= 5:
-        new_status = 'Success'
-    elif state["attempts"] >= 3:
-        new_status = 'Failed'
-    else:
-        new_status = 'Retry'
+    if new_number >= 5:
+        return Command(
+            update={
+                "number": new_number,
+                "attempts": new_attempts,
+                "status": "Success"
+            },
+            goto=END
+        )
 
+    elif new_attempts >= 3:
+        return Command(
+            update={
+                "number": new_number,
+                "attempts": new_attempts,
+                "status": "Failed"
+            },
+            goto=END
+        )
 
-    return {
-        "number": new_number,
-        "attempts": new_attempts,
-        "status": new_status
-    }
-
-def route(state:State):
-    if state["status"] == 'Success':
-        return END 
-    if state["status"] == 'Failed':
-        return END
-
-    return "process"
-
+    return Command(
+        update={
+            "number": new_number,
+            "attempts": new_attempts,
+            "status": "Retry"
+        },
+        goto="process"
+    )
 
 
 
@@ -43,13 +50,14 @@ builder.add_node("process", process)
 
 builder.add_edge(START, "process")
 
-builder.add_conditional_edges("process", route, ["process", END])
+
 
 graph = builder.compile()
 
-for update in graph.stream({
+result = graph.invoke({
     "number" : 2,
     "attempts": 0,
     "status": 'Start'
-}):
-    print(update)
+})
+
+print(result)
